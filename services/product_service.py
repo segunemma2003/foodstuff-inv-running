@@ -7,7 +7,7 @@ import re
 
 from fastapi import HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_
 from sqlalchemy.exc import IntegrityError
 
@@ -270,7 +270,15 @@ def list_products(
         product_query = product_query.filter(models.Product.is_active == True)
 
     total = product_query.order_by(None).count()
-    products = product_query.order_by(models.Product.product_name).offset(skip).limit(limit).all()
+    # Load each product's market in the same query (it was lazy-loaded one
+    # market at a time while building the response).
+    products = (
+        product_query.options(joinedload(models.Product.category))
+        .order_by(models.Product.product_name)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
     cost_map = _batch_latest_costs(db, [p.id for p in products])
     items = [enrich_product(p, db, cost_by_product=cost_map) for p in products]
     return schemas.ProductListPage(total=total, skip=skip, limit=limit, items=items)
